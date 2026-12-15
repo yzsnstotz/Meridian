@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parseReadyPayload, runHealthcheck } from "./ioex-tunnel-healthcheck.mjs";
+import { loadConfigFromEnv, parseReadyPayload, runHealthcheck } from "./ioex-tunnel-healthcheck.mjs";
+
+test("default origin probes the local ioex root and explicit origins take precedence", () => {
+  assert.equal(loadConfigFromEnv({}).originUrl, "http://127.0.0.1:18655/");
+  const origin = "http://127.0.0.1:3100";
+  assert.equal(loadConfigFromEnv({ IOEX_HEALTHCHECK_ORIGIN_URL: origin }).originUrl, origin);
+});
 
 function response(status, body = "") {
   return {
