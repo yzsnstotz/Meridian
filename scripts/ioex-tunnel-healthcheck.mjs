@@ -2,9 +2,11 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const DEFAULT_ORIGIN = "http://127.0.0.1:18655/";
 const DEFAULT_METRICS_URLS = [
   "http://127.0.0.1:20241",
   "http://127.0.0.1:20242",
@@ -25,7 +27,7 @@ export function parseReadyPayload(payload) {
 export function loadConfigFromEnv(env = process.env) {
   return {
     externalUrl: env.IOEX_HEALTHCHECK_EXTERNAL_URL || "https://ioex.io",
-    originUrl: env.IOEX_HEALTHCHECK_ORIGIN_URL || "http://127.0.0.1:3100",
+    originUrl: env.IOEX_HEALTHCHECK_ORIGIN_URL || DEFAULT_ORIGIN,
     metricsUrls: splitList(env.IOEX_HEALTHCHECK_METRICS_URLS, DEFAULT_METRICS_URLS),
     minReadyConnections: positiveInt(env.IOEX_HEALTHCHECK_MIN_READY_CONNECTIONS, 1),
     timeoutMs: positiveInt(env.IOEX_HEALTHCHECK_TIMEOUT_MS, 8000),
@@ -272,7 +274,20 @@ function escapeAppleScript(value) {
 function defaultDeps() {
   return {
     now: Date.now,
-    fetch: globalThis.fetch,
+    fetch(url, options) {
+      if (url !== DEFAULT_ORIGIN || options.method !== "HEAD") {
+        return globalThis.fetch(url, options);
+      }
+      // nginx routes the loopback endpoint by Host. Node fetch replaces this header.
+      return new Promise((resolve, reject) => {
+        const req = request(url, { ...options, headers: { Host: "ioex.io" } }, (res) => {
+          res.resume();
+          resolve({ status: res.statusCode });
+        });
+        req.on("error", reject);
+        req.end();
+      });
+    },
     runCommand(command, args) {
       const result = spawnSync(command, args, { encoding: "utf8" });
       return {
